@@ -539,11 +539,71 @@ chmod 600 /mnt/.swap/swapfile
 
 ### 📦 Step 7 — Install Base System
 
-- 🧱 Install base packages, kernel + firmwares, EFI tools, btrfs support, text editor, secure boot tools, uki assembler, splash screen and zRam generator service
+- 🧱 Install base packages, kernel, firmware, EFI tools, Btrfs support, text editor, Secure Boot tools, UKI assembler, splash screen and zRAM generator service.
+
+**🔹 Standard installation (Recommended)**
+
+For a general-purpose Arch Linux installation, use the `linux-firmware` meta-package to install the available firmware collections.
 
 ```bash
 pacstrap /mnt base base-devel linux linux-headers linux-firmware amd-ucode neovim efibootmgr btrfs-progs sbctl systemd-ukify plymouth zram-generator
 ```
+
+> 💡 `linux-firmware` is a meta-package that installs the official firmware collections for different hardware vendors. This is the recommended approach when hardware-specific firmware requirements have not been identified.
+>
+> ⚠️ `amd-ucode` provides CPU microcode updates for AMD processors. Replace it with `intel-ucode` on Intel systems.
+
+**🔹 Minimal firmware installation (Advanced / Hardware-specific)**
+
+For a more minimal installation, replace the `linux-firmware` meta-package with only the firmware packages required by your hardware.
+
+For example, on my AMD Ryzen system with an AMD Radeon RX 5700 XT:
+
+```bash
+pacstrap /mnt base base-devel linux linux-headers linux-firmware-amd linux-firmware-amdgpu amd-ucode neovim efibootmgr btrfs-progs sbctl systemd-ukify plymouth zram-generator
+```
+
+Firmware packages used in this configuration:
+
+- `linux-firmware-amd` — Firmware for supported AMD platform components.
+- `linux-firmware-amdgpu` — Firmware for AMD Radeon GPUs.
+- `linux-firmware-whence` — Firmware provenance, licensing and redistribution information (installed automatically as a dependency).
+
+> ⚠️ This minimal configuration is hardware-specific. Other devices, including Wi-Fi and Bluetooth adapters, may require additional firmware packages.
+>
+> On my system, the Realtek RTL8761BU Bluetooth adapter uses a separately installed firmware package (`rtl8761b-firmware` from the AUR), with a customized version. This firmware must be available before the adapter can operate correctly.
+>
+> 💡 Firmware requirements can be investigated using kernel logs and firmware-loading diagnostics. A loaded kernel module does not necessarily mean its associated firmware package is required.
+
+**📡 Optional — Wireless Regulatory Database (Wi-Fi)**
+
+If your system uses Wi-Fi, installing the wireless regulatory database is recommended:
+
+```bash
+pacstrap /mnt wireless-regdb
+```
+
+The `wireless-regdb` package provides `regulatory.db`, used by the Linux kernel's `cfg80211` wireless configuration subsystem.
+
+It defines regulatory restrictions for wireless communication, including:
+
+- Allowed Wi-Fi frequency bands and channels.
+- Maximum permitted transmission power.
+- Country-specific wireless regulations.
+- Restrictions such as DFS requirements on certain channels.
+
+> 💡 `wireless-regdb` is not a Wi-Fi device firmware package. It provides regulatory information, while the actual Wi-Fi firmware depends on the wireless chipset.
+>
+> On Ethernet-only systems without Wi-Fi requirements, this package can generally be omitted.
+>
+> ⚠️ Do not blacklist `cfg80211` on systems requiring Wi-Fi.
+
+**📝 Additional notes**
+
+- `base-devel` is required for building packages from the AUR or compiling software from source.
+- `linux-headers` is required when building external kernel modules, particularly through DKMS.
+- CPU microcode packages (`amd-ucode` / `intel-ucode`) are separate from hardware firmware collections.
+- The minimal firmware approach is intended for advanced users who have verified their hardware requirements.
 
 > 💡 `base-devel` is required for building packages from the AUR or compiling software from source, and `linux-headers` is needed for DKMS to build and maintain kernel modules.
 
@@ -1369,21 +1429,76 @@ nvim /etc/makepkg.conf.d/rust.conf
 RUSTFLAGS="-C opt-level=2 -C target-cpu=native"
 ```
 
-### 🔇 Step 32 — Disable HDMI Audio (Optional)
+### 🔇 Step 32 — Disable Unused HDMI Audio and Wi-Fi Subsystem (Optional)
 
-> *⚠️ Hardware-specific configuration — this step reflects the hardware used by this installation and should be adapted or skipped depending on your own system and use case.*
+> ⚠️ **Hardware-specific configuration** — This step reflects the hardware used by this installation. Adapt or skip it depending on your hardware and requirements.
 
-- 🔕 Blacklist HDMI audio module
+This configuration disables the automatic loading of two kernel modules that are not required for this particular setup.
+
+**🔕 `snd_hda_intel` — HD Audio Driver**
+
+- Provides support for Intel HDA-compatible audio controllers, including many onboard audio devices and HDMI/DisplayPort audio controllers.
+- Can be blacklisted if these audio devices are not needed.
+- **Warning:** This may also disable onboard analog audio or other audio outputs. Verify your sound hardware before applying this change.
+
+**📡 `cfg80211` — Linux Wireless Configuration Subsystem**
+
+- Provides the Linux kernel's wireless configuration framework.
+- Handles wireless regulatory settings and provides the `nl80211` interface used by Wi-Fi management tools.
+- Normally loads the `regulatory.db` database, supplied by the `wireless-regdb` package.
+- Can be blacklisted on systems without Wi-Fi requirements, provided no other component depends on it.
+- **Warning:** Do not blacklist this module if Wi-Fi is used.
+
+**🛠️ Configuration**
+
+Edit the blacklist configuration:
 
 ```bash
-nvim /etc/modprobe.d/blacklist.conf
+sudo nvim /etc/modprobe.d/blacklist.conf
 ```
 
-- Content:
+Add:
 
-```bash
+```conf
+# Disable unused HD Audio driver
 blacklist snd_hda_intel
+
+# Disable unused Wi-Fi configuration subsystem
+blacklist cfg80211
 ```
+
+**✅ Verification after reboot**
+
+```bash
+lsmod | grep -E 'snd_hda_intel|cfg80211'
+```
+
+No output indicates that neither module is currently loaded.
+
+Check for regulatory database errors:
+
+```bash
+journalctl -b -k | grep -Ei 'cfg80211|regulatory.db'
+```
+
+If Bluetooth is used, verify that it remains operational:
+
+```bash
+bluetoothctl show | grep -E 'Powered|PowerState'
+```
+
+**📝 Notes**
+
+- Blacklisting prevents automatic loading through module aliases but does not necessarily prevent explicit module loading.
+- Do not blacklist `rfkill` solely to disable `cfg80211`. It may also be used by Bluetooth and platform-specific drivers.
+- On systems using Wi-Fi, keep `cfg80211` enabled and consider installing `wireless-regdb`:
+
+```bash
+sudo pacman -S wireless-regdb
+```
+
+- On this particular system, `cfg80211` was successfully blacklisted without affecting Ethernet or Bluetooth.
+- Rebuild the initramfs if a module being disabled is included in it; otherwise, this is generally unnecessary.
 
 ### 🔒 Step 33 — Disable Webcam Microphone (Optional)
 

@@ -1431,13 +1431,13 @@ nvim /etc/makepkg.conf.d/rust.conf
 RUSTFLAGS="-C opt-level=2 -C target-cpu=native"
 ```
 
-### 🔇 Step 32 — Disable Unused HDMI Audio and Wi-Fi Subsystem (Optional)
+### 🚫 Step 32 — Disable Unused HDMI Audio and Wi-Fi Subsystem (Optional)
 
 > ⚠️ **Hardware-specific configuration** — This step reflects the hardware used by this installation. Adapt or skip it depending on your hardware and requirements.
 
 This configuration disables the automatic loading of two kernel modules that are not required for this particular setup.
 
-**🔕 `snd_hda_intel` — HD Audio Driver**
+**🔇 `snd_hda_intel` — HD Audio Driver**
 
 - Provides support for Intel HDA-compatible audio controllers, including many onboard audio devices and HDMI/DisplayPort audio controllers.
 - Can be blacklisted if these audio devices are not needed.

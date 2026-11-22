@@ -1405,6 +1405,8 @@ visudo
 
 - 🧰 Tune makepkg flags for native arch, use /tmp for build
 
+Replace any `-march` and `-mtune` flags with `-march=native`.
+
 ```bash
 nvim /etc/makepkg.conf
 ```
@@ -1543,7 +1545,7 @@ exit
 
 ### 🧭 Step 36 — DNS Stub Resolver via systemd-resolved
 
-> ⚠️ Only apply this step if you are using *systemd-networkd* (from Step 22)
+> ⚠️ Only apply this step if you are using *systemd-networkd* (from Step 23)
 > ⏭️ Skip this step if you selected *NetworkManager*
 
 - 🔁 Link stub resolver to `/etc/resolv.conf`

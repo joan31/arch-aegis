@@ -267,7 +267,7 @@ Boot process:
 | 📍 Mount Point | 💽 Device | 🗂️ Subvolumes | ⚙️ Mount Options |
 |---|---|---|---|
 | `/` | `/dev/mapper/cryptarch` | `@` | `rw,noatime,compress=zstd:3,ssd,discard=async,commit=120` |
-| `/efi` | `/dev/nvme0n1p1` | *(N/A)* | `rw,noatime,nodev,nosuid,noexec,fmask=0077,dmask=0077` |
+| `/efi` | `/dev/nvme0n1p1` | *(N/A)* | `rw,noatime,nodev,nosuid,noexec,fmask=0177,dmask=0077` |
 | `/.swap` | `/dev/mapper/cryptarch` | `@swap` | `rw,noatime,nodev,nosuid,noexec,compress=zstd:3,ssd,discard=async,commit=120` |
 | `/.snapshots` | `/dev/mapper/cryptarch` | `@snapshots` | `rw,noatime,nodev,nosuid,noexec,compress=zstd:3,ssd,discard=async,commit=120` |
 | `/.efibackup` | `/dev/mapper/cryptarch` | `@efibck` | `rw,noatime,nodev,nosuid,noexec,compress=zstd:3,ssd,discard=async,commit=120` |
@@ -290,7 +290,7 @@ Boot process:
 | `nodev` | Prevent character/block device files from being interpreted (security hardening). | 🔒 Security |
 | `nosuid` | Disable set-user-ID and set-group-ID bits (security hardening). | 🔒 Security |
 | `noexec` | Prevent execution of binaries on this mount (security hardening). | 🔒 Security |
-| `fmask=0077` | File mask for default file permissions on FAT32 (700 for files). | 🔒 Security |
+| `fmask=0177` | File mask for default file permissions on FAT32 (600 for files). | 🔒 Security |
 | `dmask=0077` | Directory mask for default directory permissions on FAT32 (700 for directories). | 🔒 Security |
 | `compress=zstd:3` | Use Zstandard compression at level 3, providing a good balance between compression ratio, CPU usage and performance. | 💾 Performance/Storage |
 | `ssd` | Enable BTRFS SSD-specific behavior for SSD/NVMe storage. | 🚀 Performance |
@@ -486,7 +486,7 @@ mkdir -p /mnt/{efi,.swap,.snapshots,.efibackup,var/{log,tmp,cache,lib/libvirt/im
 - 🖥️ Mount EFI system partition with hardened mount options
 
 ```bash
-mount -o rw,noatime,nodev,nosuid,noexec,fmask=0077,dmask=0077 /dev/nvme0n1p1 /mnt/efi
+mount -o rw,noatime,nodev,nosuid,noexec,fmask=0177,dmask=0077 /dev/nvme0n1p1 /mnt/efi
 ```
 
 - 🧷 Mount other BTRFS subvolumes
@@ -625,7 +625,7 @@ cat /mnt/etc/fstab
 
 ```bash
 UUID=<BTRFS-UUID-PARTITION>      /       btrfs      rw,noatime,compress=zstd:3,ssd,discard=async,commit=120,subvol=/@      0 0
-UUID=<EFI-UUID-PARTITION>        /efi    vfat       rw,noatime,nodev,nosuid,noexec,fmask=0077,dmask=0077                   0 2
+UUID=<EFI-UUID-PARTITION>        /efi    vfat       rw,noatime,nodev,nosuid,noexec,fmask=0177,dmask=0077                   0 2
 ```
 
 > 💡 **Why `0 0` for BTRFS and `0 2` for the EFI System Partition?**

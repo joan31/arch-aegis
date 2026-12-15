@@ -560,18 +560,19 @@ For a more minimal installation, replace the `linux-firmware` meta-package with 
 For example, on my AMD Ryzen system with an AMD Radeon RX 5700 XT:
 
 ```bash
-pacstrap /mnt base base-devel linux linux-headers linux-firmware-amd linux-firmware-amdgpu amd-ucode neovim efibootmgr btrfs-progs sbctl systemd-ukify plymouth zram-generator
+pacstrap /mnt base base-devel linux linux-headers linux-firmware-amd linux-firmware-amdgpu linux-firmware-realtek amd-ucode neovim efibootmgr btrfs-progs sbctl systemd-ukify plymouth zram-generator
 ```
 
 Firmware packages used in this configuration:
 
 - `linux-firmware-amd` — Firmware for supported AMD platform components.
 - `linux-firmware-amdgpu` — Firmware for AMD Radeon GPUs.
+- `linux-firmware-realtek` —  Firmware for Realtek devices, including Ethernet, Wi-Fi and Bluetooth controllers. Required in this configuration for the RTL8761BU Bluetooth adapter.
 - `linux-firmware-whence` — Firmware provenance, licensing and redistribution information (installed automatically as a dependency).
 
 > ⚠️ This minimal configuration is hardware-specific. Other devices, including Wi-Fi and Bluetooth adapters, may require additional firmware packages.
 >
-> On my system, the Realtek RTL8761BU Bluetooth adapter uses a separately installed firmware package (`rtl8761b-firmware` from the AUR), with a customized version. This firmware must be available before the adapter can operate correctly.
+> All firmware packages used in this configuration are provided by the official Arch Linux repositories. No third-party or AUR firmware packages are required.
 >
 > 💡 Firmware requirements can be investigated using kernel logs and firmware-loading diagnostics. A loaded kernel module does not necessarily mean its associated firmware package is required.
 
@@ -944,10 +945,12 @@ nvim /etc/cmdline.d/03-security.conf
 - Content:
 
 ```text
-lockdown=integrity
+lockdown=integrity module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1
 ```
 
-> 💡 **Why `lockdown=integrity`?**
+> 💡 **Kernel security and hardening**
+>
+> **`lockdown=integrity`**
 >
 > Linux Kernel Lockdown provides three security modes:
 >
@@ -957,7 +960,21 @@ lockdown=integrity
 >
 > The `integrity` mode provides an additional security layer, particularly when combined with Secure Boot.
 >
-> ⚠️ Kernel Lockdown may restrict unsigned kernel modules, low-level debugging tools and hibernation.
+> **`module.sig_enforce=1`**
+>
+> Enforces kernel module signature verification. Only modules signed with a trusted key can be loaded into the kernel.
+>
+> This prevents unsigned or untrusted kernel modules from being loaded, even by privileged users.
+>
+> **`sysctl.kernel.kexec_load_disabled=1`**
+>
+> Disables the `kexec_load` and `kexec_file_load` system calls, preventing the loading of another kernel directly from the running system.
+>
+> Once enabled, this restriction cannot be reverted until the next reboot.
+>
+> Together, these parameters strengthen kernel integrity and complement the Secure Boot chain of trust.
+>
+> ⚠️ These security settings may restrict unsigned third-party kernel modules, DKMS modules, low-level debugging tools, hibernation and kexec-based crash recovery.
 >
 > Additional kernel security parameters may be added to this file later, after evaluating their compatibility and potential performance impact.
 
@@ -1573,7 +1590,76 @@ umount -R /mnt
 systemctl reboot --firmware-setup
 ```
 
-### 🛡️ Step 38 — LUKS TPM2 Key Enrollment
+### 🔄 Step 38 — Firmware and UEFI Secure Boot DBX Updates
+
+- 📦 Install the firmware update utility
+
+```bash
+pacman -S fwupd
+```
+
+- 🔄 Refresh the firmware metadata
+
+```bash
+fwupdmgr refresh
+```
+
+- 🔍 List detected devices and check for available updates
+
+```bash
+fwupdmgr get-devices
+fwupdmgr get-updates
+```
+
+- 🚀 Apply all available firmware updates
+
+```bash
+fwupdmgr update
+```
+
+- 🔁 Reboot the system if required
+
+```bash
+systemctl reboot
+```
+
+- 🔍 Verify the firmware update status and Secure Boot configuration
+
+```bash
+fwupdmgr get-history
+fwupdmgr get-devices
+sbctl status
+sbctl verify
+```
+
+> [!NOTE]
+> The UEFI Secure Boot Forbidden Signature Database (`dbx`) contains
+> revoked certificates, signatures and hashes used to prevent vulnerable
+> or compromised EFI binaries from being loaded by the firmware.
+>
+> The Secure Boot keys and signature databases have distinct purposes:
+>
+> | Name | Description |
+> |------|-------------|
+> | `PK` | Platform Key — establishes platform ownership |
+> | `KEK` | Key Exchange Key — authorizes signature database updates |
+> | `db` | Authorized Signature Database — trusted certificates and hashes |
+> | `dbx` | Forbidden Signature Database — revoked certificates and hashes |
+>
+> Updating the `dbx` does not replace the custom Secure Boot keys enrolled
+> using `sbctl`.
+
+> [!IMPORTANT]
+> Firmware and UEFI Secure Boot DBX updates may change PCR `0`
+> and/or PCR `7` measurements.
+>
+> This step is intentionally performed before TPM2 key enrollment
+> to avoid unnecessary re-enrollment following initial firmware updates.
+>
+> Ensure that all pending firmware updates have been completed and
+> Secure Boot remains enabled before proceeding to the next step.
+
+### 🛡️ Step 39 — LUKS TPM2 Key Enrollment
 
 - 🔒 Enroll the TPM2 key using PCR 0 (firmware), PCR 7 (Secure Boot state), and PCR 11 (signed UKI measurements)
 
@@ -1616,7 +1702,26 @@ systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/sy
 > 
 > The TPM2 enrollment explicitly combines fixed PCR measurements `0+7` with the signed PCR `11` policy.
 
-### 🎮 Step 39 — Shared games directory (multi-user Steam library...)
+> [!NOTE]
+> 🔐 **TPM2 re-enrollment — If required**
+>
+> Future firmware or UEFI Secure Boot DBX updates may change
+> PCR `0` and/or PCR `7` measurements.
+>
+> If automatic LUKS unlocking fails after an update, unlock the
+> encrypted partition using your LUKS passphrase.
+>
+> After verifying that Secure Boot remains enabled, re-enroll the
+> TPM2 key using the updated PCR measurements:
+>
+> ```bash
+> systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/systemd/tpm2-pcr-public-key-initrd.pem --tpm2-public-key-pcrs=11 /dev/nvme0n1p2
+> ```
+>
+> This replaces the previous TPM2 enrollment while preserving
+> existing LUKS passphrase slots and the signed PCR `11` policy.
+
+### 🎮 Step 40 — Shared games directory (multi-user Steam library...)
 
 - 🕹️ Allow access and inheritance for users in the `games` group via ACL
 
@@ -1626,7 +1731,7 @@ chmod 2775 /opt/games
 setfacl -dm g:games:rwx /opt/games
 ```
 
-### 🧩 Step 40 — Configure Snapper after Reboot
+### 🧩 Step 41 — Configure Snapper after Reboot
 
 - 🔌 Unmount the default /.snapshots subvolume
 
@@ -1689,7 +1794,7 @@ TIMELINE_LIMIT_MONTHLY="0"
 TIMELINE_LIMIT_YEARLY="0"
 ```
 
-### 🛡️ Step 41 — Custom Pacman Hook to Backup /efi
+### 🛡️ Step 42 — Custom Pacman Hook to Backup /efi
 
 - 🪝 Create a hook to automatically backup /efi before critical updates
 
@@ -1774,7 +1879,7 @@ fi
 chmod 750 /usr/local/sbin/efi_backup.sh
 ```
 
-### ⏲️ Step 42 — Enable Maintenance Timers
+### ⏲️ Step 43 — Enable Maintenance Timers
 
 - 🕒 Enable periodic TRIM for SSD/NVMe storage
 
@@ -1796,7 +1901,7 @@ systemctl enable snapper-timeline.timer
 systemctl enable snapper-cleanup.timer
 ```
 
-### 🧷 Step 43 — Enable Pacman Transaction Snapshots
+### 🧷 Step 44 — Enable Pacman Transaction Snapshots
 
 - 🧩 Install snap-pac to snapshot before and after pacman operations
 
@@ -1804,7 +1909,7 @@ systemctl enable snapper-cleanup.timer
 pacman -S snap-pac
 ```
 
-### 🗑️ Step 44 — Clean Snapper Initial Snapshots Manually
+### 🗑️ Step 45 — Clean Snapper Initial Snapshots Manually
 
 - 📋 List snapshots
 
@@ -1818,7 +1923,7 @@ snapper -c root list
 snapper -c root delete 1-2
 ```
 
-### 📸 Step 45 — Take Initial System Snapshot
+### 📸 Step 46 — Take Initial System Snapshot
 
 - 🧊 Manually create the first system snapshot after full setup
 
@@ -1826,7 +1931,7 @@ snapper -c root delete 1-2
 snapper -c root create -d "init"
 ```
 
-### 🔎 Step 46 — System Verification (Optional)
+### 🔎 Step 47 — System Verification (Optional)
 
 - 🩺 Check for failed systemd services after `reboot`
 

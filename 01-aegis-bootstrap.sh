@@ -29,7 +29,7 @@ luks_partition="${disk}p2"
 crypt_name="cryptarch"
 crypt_device="/dev/mapper/${crypt_name}"
 
-efi_size="500M"
+efi_size="1G"
 swap_size="4g"
 
 # Sector size used for EFI, LUKS2 and BTRFS.

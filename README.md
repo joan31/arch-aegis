@@ -214,7 +214,7 @@ Disk: /dev/nvme0n1 (GPT)
 ┌──────────────────────────────────────────────────┐
 │ Partition Table                                  │
 │──────────────────────────────────────────────────│
-│ /dev/nvme0n1p1   → EFI System (FAT32, 500M)      │
+│ /dev/nvme0n1p1   → EFI System (FAT32, 1GB)       │
 │                  └── Mounted at /efi             │
 │                                                  │
 │ /dev/nvme0n1p2   → LUKS2 Encrypted Volume (~2TB) │
@@ -405,7 +405,7 @@ pacman -Sy archlinux-keyring
 
 ```bash
 sgdisk --clear --align-end \
-  --new=1:0:+500M --typecode=1:ef00 --change-name=1:"EFI system partition" \
+  --new=1:0:+1G --typecode=1:ef00 --change-name=1:"EFI system partition" \
   --new=2:0:0 --typecode=2:8309 --change-name=2:"Linux LUKS" \
   /dev/nvme0n1
 ```

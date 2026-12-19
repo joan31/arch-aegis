@@ -672,11 +672,31 @@ KEYMAP=fr
 FONT=lat9w-16
 ```
 
-- 🧩 Set X11 keyboard layout
+- 🧩 Configure the system-wide X11 keyboard layout
 
 ```bash
-localectl set-x11-keymap fr pc105 azerty compose:rctrl
+mkdir -p /etc/X11/xorg.conf.d
+nvim /etc/X11/xorg.conf.d/00-keyboard.conf
 ```
+
+- Content:
+
+```bash
+Section "InputClass"
+    Identifier "system-keyboard"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "fr"
+    Option "XkbModel" "pc105"
+    Option "XkbVariant" "azerty"
+    Option "XkbOptions" "compose:rctrl"
+EndSection
+```
+
+> 💡 The keyboard configuration is written directly to disk because `localectl set-x11-keymap fr pc105 azerty compose:rctrl` relies on D-Bus and `systemd-localed`, which may not be available inside the chroot environment.
+>
+> This provides a persistent system-wide XKB configuration for Xorg and compatible Wayland display managers, including Plasma Login Manager.
+>
+> After the first boot, the configuration can be verified using `localectl status`.
 
 > 💡 This ensures correct keyboard compatibility with Xorg/XWayland apps and proper layout support in display managers like Plasma Login Manager (used by KDE Plasma).
 
@@ -691,7 +711,6 @@ nvim /etc/locale.conf
 ```bash
 LANG=fr_FR.UTF-8
 LC_COLLATE=C
-LC_MESSAGES=en_US.UTF-8
 ```
 
 - 🔓 Enable required locales
@@ -703,7 +722,6 @@ nvim /etc/locale.gen
 - Uncomment:
 
 ```bash
-en_US.UTF-8 UTF-8
 fr_FR.UTF-8 UTF-8
 ```
 
@@ -900,6 +918,12 @@ cryptarch UUID=<NVME-UUID> none x-initrd.attach,tpm2-device=auto,password-echo=n
 
 ### 🧵 Step 15 — Kernel Command Line Configuration
 
+- 📁 Create the kernel command line configuration directory
+
+```bash
+mkdir -p /etc/cmdline.d
+```
+
 - ⚙️ Configure root filesystem and boot logging options
 
 ```bash
@@ -909,20 +933,26 @@ nvim /etc/cmdline.d/01-root.conf
 - Content:
 
 ```text
-root=/dev/mapper/cryptarch rootfstype=btrfs rootflags=subvol=@ ro loglevel=3 quiet
+root=/dev/mapper/cryptarch rootfstype=btrfs rootflags=subvol=@ ro loglevel=3 quiet splash
 ```
 
 > 💡 **Why `ro`?**
 >
-> The `ro` kernel parameter initially mounts the root filesystem read-only during early boot. This is required by the **systemd-based filesystem check workflow** selected in the previous step.
+> The `ro` kernel parameter initially mounts the root filesystem read-only during early boot.
 >
-> Systemd can then process filesystem checks according to the `fs_passno` values defined in `/etc/fstab` before the filesystems are mounted or remounted read-write.
+> Systemd can then process filesystem checks according to the `fs_passno` values defined in `/etc/fstab` before the corresponding filesystems are mounted or remounted read-write.
 >
 > In Arch Aegis, BTRFS filesystems use `fs_passno=0` and are therefore excluded from the traditional `fsck` workflow, while the FAT32 EFI System Partition uses `fs_passno=2` and can be checked by systemd.
 >
 > The root filesystem is subsequently remounted read-write according to its `/etc/fstab` mount options.
 
-> 💡 The `splash` parameter is intentionally omitted because Plymouth is used to provide the boot splash screen. If you want to use the splash screen provided by the `mkinitcpio` preset configured in the following step, you can add `splash` here.
+> 💡 **Boot splash screen**
+>
+> The `splash` kernel parameter enables the graphical boot splash screen provided by Plymouth.
+>
+> If you prefer to use only the static splash screen embedded in the Unified Kernel Image (UKI) through the `mkinitcpio` preset configured in the following step, you can omit the `splash` kernel parameter.
+>
+> Both mechanisms are independent and can coexist, but using only one avoids redundant boot splash screens.
 
 - 🧠 Disable kernel zswap to avoid duplicate swap compression when using zRAM as the primary swap device
 
@@ -1218,8 +1248,8 @@ nvim /etc/pacman.conf
 ```bash
 NoExtract = etc/cron.hourly/snapper
 Color
-ParallelDownloads = 10
 ILoveCandy
+ParallelDownloads = 10
 
 [multilib]
 Include = /etc/pacman.d/mirrorlist
@@ -1711,15 +1741,34 @@ systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/sy
 > If automatic LUKS unlocking fails after an update, unlock the
 > encrypted partition using your LUKS passphrase.
 >
-> After verifying that Secure Boot remains enabled, re-enroll the
-> TPM2 key using the updated PCR measurements:
+> After verifying that Secure Boot remains enabled and that your
+> LUKS passphrase is functional, proceed with TPM2 re-enrollment.
+>
+> First, remove all existing TPM2 enrollments:
 >
 > ```bash
-> systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/systemd/tpm2-pcr-public-key-initrd.pem --tpm2-public-key-pcrs=11 /dev/nvme0n1p2
+> systemd-cryptenroll --wipe-slot=tpm2 /dev/nvme0n1p2
 > ```
 >
-> This replaces the previous TPM2 enrollment while preserving
-> existing LUKS passphrase slots and the signed PCR `11` policy.
+> Then, enroll a new TPM2 key using the updated PCR measurements:
+>
+> ```bash
+> systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/systemd/tpm2-pcr-public-key-initrd.pem --tpm2-public-key-pcrs=11 /dev/nvme0n1p2
+> ```
+>
+> Verify the new TPM2 enrollment:
+>
+> ```bash
+> systemd-cryptenroll /dev/nvme0n1p2
+> ```
+>
+> This procedure removes previous TPM2 enrollments and creates
+> a new one using the current PCR `0` and PCR `7` measurements,
+> while retaining the signed PCR `11` policy and preserving
+> existing LUKS passphrase slots.
+>
+> Reboot the system to verify that automatic LUKS unlocking
+> works correctly.
 
 ### 🎮 Step 40 — Shared games directory (multi-user Steam library...)
 

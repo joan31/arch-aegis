@@ -114,6 +114,7 @@ Designed around **security, reliability, simplicity and system recovery**, it co
   - `systemd`
   - `sd-vconsole`
   - `sd-encrypt`
+  - `sd-shutdown`
 - No legacy hooks such as `udev`, `usr`, `resume`, `keymap`, `consolefont`, or `encrypt`
 - A modern and streamlined initramfs based on systemd
 
@@ -1084,7 +1085,7 @@ PCRPublicKey=/etc/systemd/tpm2-pcr-public-key-initrd.pem
 sbctl create-keys
 ```
 
-- 📥 Enroll custom keys and micr0$0ft💩 keys
+- 📥 Enroll custom keys, firmware keys and micr0$0ft💩 keys
 
 ```bash
 sbctl enroll-keys -m -f
@@ -2527,8 +2528,8 @@ Under the normal Arch Aegis upgrade workflow:
         as @broken                     backup
              │                             │
              ▼                             │
-    Restore latest valid                  │
-       root snapshot                      │
+    Restore latest valid                   │
+       root snapshot                       │
              │                             │
              └──────────────┬──────────────┘
                             ▼

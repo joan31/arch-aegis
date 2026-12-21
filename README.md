@@ -147,6 +147,7 @@ Designed around **security, reliability, simplicity and system recovery**, it co
 arch-aegis/
 ├── assets/
 |   └── arch-aegis-readme.png
+├── 01-aegis-bootstrap.sh
 ├── LICENSE
 └── README.md
 ```
@@ -163,7 +164,7 @@ arch-aegis/
 
 | Partition        | Type              | FS    | Mount Point | Size | Description                         |
 |------------------|-------------------|-------|-------------|------|-------------------------------------|
-| `/dev/nvme0n1p1` | EFI System (ef00) | FAT32 | `/efi`      | 500M | EFI System Partition (boot via UKI) |
+| `/dev/nvme0n1p1` | EFI System (ef00) | FAT32 | `/efi`      |  1G  | EFI System Partition (boot via UKI) |
 | `/dev/nvme0n1p2` | Linux LUKS (8309) | LUKS2 | [LUKS]      | ~2TB | Encrypted root volume               |
 
 ---

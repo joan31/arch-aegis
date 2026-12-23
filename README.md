@@ -923,7 +923,7 @@ cryptarch UUID=<NVME-UUID> none x-initrd.attach,tpm2-device=auto,password-echo=n
 - 📁 Create the kernel command line configuration directory
 
 ```bash
-mkdir -p /etc/cmdline.d
+mkdir /etc/cmdline.d
 ```
 
 - ⚙️ Configure root filesystem and boot logging options
@@ -1197,9 +1197,9 @@ efibootmgr -o 0000,0001
 > efibootmgr -o 0003,0004
 > ```
 
-### 🧠 Step 20 — zRam Setup
+### 🧠 Step 20 — zRAM Setup
 
-- ⚙️ Configure zRam swap device (primary in-memory compressed swap)
+- ⚙️ Configure zRAM swap device (primary in-memory compressed swap)
 
 ```bash
 nvim /etc/systemd/zram-generator.conf
@@ -1207,7 +1207,7 @@ nvim /etc/systemd/zram-generator.conf
 
 - Content (balanced gaming + desktop performance):
 
-```bash
+```ini
 [zram0]
 zram-size = min(ram / 4, 8 * 1024)
 compression-algorithm = zstd
@@ -1215,7 +1215,52 @@ swap-priority = 100
 fs-type = swap
 ```
 
-- 🧮 Configure kernel virtual memory parameters for zRam-based swap behavior
+> 💡 **zRAM configuration explained**
+>
+> **`zram-size = min(ram / 4, 8 * 1024)`**
+>
+> Sets the logical capacity of the zRAM device to 25% of the
+> available physical RAM, with a maximum size of 8 GiB.
+>
+> | Physical RAM | zRAM capacity |
+> | ------------ | ------------- |
+> | 4 GiB        | 1 GiB         |
+> | 8 GiB        | 2 GiB         |
+> | 16 GiB       | 4 GiB         |
+> | 32 GiB       | 8 GiB         |
+> | 64 GiB       | 8 GiB         |
+>
+> The configured size represents the logical capacity of the
+> uncompressed data stored in zRAM, not a fixed physical RAM
+> reservation. Actual memory consumption grows dynamically
+> depending on usage, compression efficiency and metadata overhead.
+>
+> **`compression-algorithm = zstd`**
+>
+> Uses the Zstandard compression algorithm, providing a good
+> balance between compression efficiency, CPU overhead and
+> decompression performance.
+>
+> Compared to faster algorithms such as LZ4, Zstandard generally
+> achieves a higher compression ratio at the cost of additional
+> CPU processing.
+>
+> **`swap-priority = 100`**
+>
+> Assigns a high priority to the zRAM swap device, ensuring
+> that it is preferred over the encrypted disk-based swap
+> configured in the following step.
+>
+> **`fs-type = swap`**
+>
+> Configures the zRAM block device as a swap device rather
+> than as a conventional filesystem.
+>
+> This allows the Linux kernel to store inactive anonymous
+> memory pages in compressed RAM instead of immediately
+> writing them to physical storage.
+
+- 🧮 Configure kernel virtual memory parameters for zRAM-based swap behavior
 
 ```bash
 nvim /etc/sysctl.d/99-vm-zram-parameters.conf
@@ -1223,11 +1268,111 @@ nvim /etc/sysctl.d/99-vm-zram-parameters.conf
 
 - Content (low-latency desktop + gaming responsiveness):
 
-```bash
+```ini
 vm.swappiness = 20
 vm.watermark_boost_factor = 0
 vm.watermark_scale_factor = 125
 vm.page-cluster = 0
+```
+
+> 💡 **Virtual memory parameters explained**
+>
+> **`vm.swappiness = 20`**
+>
+> Controls the relative preference between reclaiming anonymous
+> memory through swap and reclaiming filesystem-backed memory.
+>
+> A value of `20` favors keeping anonymous application memory
+> in physical RAM and reclaiming filesystem cache when possible.
+>
+> This is a conservative swapping policy intended to limit
+> compression and decompression overhead during desktop and
+> gaming workloads.
+>
+> The supported range is `0–200`, with a kernel default of `60`.
+>
+> Higher values may be beneficial for systems using fast
+> in-memory swap devices such as zRAM.
+>
+> Note that swappiness does not represent a percentage of RAM
+> usage or a fixed threshold at which swapping begins.
+>
+> **`vm.watermark_boost_factor = 0`**
+>
+> Disables temporary memory watermark boosting in response
+> to memory fragmentation events.
+>
+> The kernel default is `15000` (150%).
+>
+> Disabling this mechanism may reduce additional memory reclaim
+> activity caused by fragmentation, but can also reduce the
+> availability of contiguous memory blocks for higher-order
+> allocations.
+>
+> **`vm.watermark_scale_factor = 125`**
+>
+> Controls the distance between memory watermarks used by
+> the kernel's background memory reclaim daemon (`kswapd`).
+>
+> Values are expressed in fractions of 10,000:
+>
+> - `10` (kernel default): 0.1%
+> - `125`: 1.25%
+>
+> Increasing this value allows background memory reclaim to
+> start earlier and maintain a larger free-memory margin.
+>
+> This may reduce direct reclaim stalls during sudden memory
+> allocation bursts, improving responsiveness under memory
+> pressure at the cost of potentially increased background
+> reclaim activity.
+>
+> **`vm.page-cluster = 0`**
+>
+> Controls swap read-ahead using a logarithmic scale.
+>
+> - `0`: 1 page
+> - `1`: 2 pages
+> - `2`: 4 pages
+> - `3`: 8 pages (kernel default)
+>
+> Setting this value to `0` disables additional swap
+> read-ahead, retrieving only the requested page.
+>
+> This is particularly suitable for zRAM, where random
+> access latency is significantly lower than on conventional
+> disk-based swap devices.
+>
+> It may reduce unnecessary decompression operations and
+> memory consumption when accessing swapped-out pages.
+>
+> Note that this parameter applies globally to all swap
+> devices, including the secondary disk-based swap.
+
+> [!NOTE]
+> These virtual memory parameters are workload-dependent
+> tuning choices rather than universal performance optimizations.
+>
+> Their effectiveness may vary depending on available RAM,
+> CPU performance, application behavior and memory pressure.
+>
+> zswap is explicitly disabled in Step 15 to avoid introducing
+> an additional compressed swap caching layer alongside zRAM.
+
+- 🔍 Verify zRAM configuration after the first boot
+
+```bash
+zramctl
+swapon --show
+```
+
+- Verify the active virtual memory parameters
+
+```bash
+sysctl vm.swappiness \
+       vm.watermark_boost_factor \
+       vm.watermark_scale_factor \
+       vm.page-cluster
 ```
 
 ### 🔄 Step 21 — Encrypted Swap Setup
@@ -1362,6 +1507,7 @@ nvim /etc/udev/rules.d/60-schedulers.rules
 - Content:
 
 ```bash
+# NVMe SSD - No I/O scheduler
 ACTION=="add|change", KERNEL=="nvme[0-9]*", ENV{DEVTYPE}=="disk", ATTR{queue/scheduler}="none"
 ```
 
@@ -1377,8 +1523,8 @@ nvim /etc/xdg/reflector/reflector.conf
 
 ```bash
 --save /etc/pacman.d/mirrorlist
---country France,Germany,Netherlands
 --protocol https
+--country France,Germany,Netherlands
 --latest 5
 --sort age
 ```
@@ -1525,7 +1671,7 @@ This configuration disables the automatic loading of two kernel modules that are
 Edit the blacklist configuration:
 
 ```bash
-sudo nvim /etc/modprobe.d/blacklist.conf
+nvim /etc/modprobe.d/blacklist.conf
 ```
 
 Add:
@@ -1565,7 +1711,7 @@ bluetoothctl show | grep -E 'Powered|PowerState'
 - On systems using Wi-Fi, keep `cfg80211` enabled and consider installing `wireless-regdb`:
 
 ```bash
-sudo pacman -S wireless-regdb
+pacman -S wireless-regdb
 ```
 
 - On this particular system, `cfg80211` was successfully blacklisted without affecting Ethernet or Bluetooth.
@@ -1584,6 +1730,7 @@ nvim /etc/udev/rules.d/90-blacklist-webcam-sound.rules
 - Content:
 
 ```bash
+# Disable webcam microphone
 SUBSYSTEM=="usb", DRIVER=="snd-usb-audio", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="085c", ATTR{authorized}="0"
 ```
 
@@ -1598,6 +1745,7 @@ nvim /etc/udev/rules.d/70-intel-rapl.rules
 - Content:
 
 ```bash
+# Allow games group to read CPU Power
 SUBSYSTEM=="powercap", KERNEL=="intel-rapl:0", RUN+="/usr/bin/chgrp games /sys/%p/energy_uj", RUN+="/usr/bin/chmod g+r /sys/%p/energy_uj"
 ```
 
@@ -1792,7 +1940,7 @@ systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/sy
 > Reboot the system to verify that automatic LUKS unlocking
 > works correctly.
 
-### 🎮 Step 40 — Shared games directory (multi-user Steam library...)
+### 🎮 Step 40 — Shared Games Directory (Multi-user Steam Library...)
 
 - 🕹️ Allow access and inheritance for users in the `games` group via ACL
 
@@ -1800,6 +1948,82 @@ systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7 --tpm2-public-key=/etc/sy
 chown root:games /opt/games
 chmod 2775 /opt/games
 setfacl -dm g:games:rwx /opt/games
+```
+
+> 💡 **Shared directory permissions explained**
+>
+> **`chown root:games /opt/games`**
+>
+> Assigns ownership of the directory to the `root` user and
+> the `games` group.
+>
+> This keeps administrative ownership under root control while
+> allowing authorized users belonging to the `games` group to
+> share and manage game files.
+>
+> **`chmod 2775 /opt/games`**
+>
+> Configures the directory permissions and enables the
+> Set Group ID (SGID) bit.
+>
+> | Value | Meaning |
+> | ----- | ------- |
+> | `2`   | SGID — Enables group ownership inheritance |
+> | `7`   | Owner — Read, write and execute (`rwx`) |
+> | `7`   | Group — Read, write and execute (`rwx`) |
+> | `5`   | Others — Read and execute (`r-x`) |
+>
+> When the SGID bit is set on a directory, newly created files
+> and subdirectories inherit the group ownership of their parent
+> directory instead of the primary group of the user creating them.
+>
+> Newly created subdirectories also inherit the SGID bit,
+> maintaining consistent group ownership throughout the
+> directory hierarchy.
+>
+> **`setfacl -dm g:games:rwx /opt/games`**
+>
+> Defines a default Access Control List (ACL) granting the
+> `games` group read, write and execute permissions.
+>
+> - `-d`: Applies the configuration to the default ACL.
+> - `-m`: Modifies the specified ACL entry.
+> - `g:games:rwx`: Grants the `games` group read, write and
+>   execute permissions.
+>
+> Default ACLs are inherited by newly created files and
+> subdirectories, subject to the permissions requested by
+> the application when creating them.
+>
+> Regular files do not automatically become executable simply
+> because the default ACL includes execute permissions.
+>
+> Unlike SGID, which ensures group ownership inheritance,
+> default ACLs help maintain consistent access permissions
+> between multiple users, including when their usual umask
+> would otherwise prevent group write access.
+>
+> Together, SGID and default ACLs provide a consistent shared
+> directory structure suitable for multi-user game libraries.
+
+> [!NOTE]
+> Users must belong to the `games` group to benefit from
+> shared write access.
+>
+> This configuration is intended for trusted local users.
+> Group members can modify or delete shared game files.
+>
+> Sharing a Steam library does not automatically share game
+> licenses, user-specific settings or saved games.
+>
+> Some applications may explicitly modify file permissions
+> or ownership, which can affect shared access.
+
+- 🔍 Verify directory ownership, permissions and ACL configuration
+
+```bash
+ls -ld /opt/games
+getfacl /opt/games
 ```
 
 ### 🧩 Step 41 — Configure Snapper after Reboot
@@ -1841,35 +2065,136 @@ mount /.snapshots
 chmod 750 /.snapshots
 ```
 
-- 📝 Configure Snapper snapshot settings
+> 💡 **Snapper configuration explained**
+>
+> ### Automatic snapshot management
+>
+> **`TIMELINE_CREATE="yes"`**
+>
+> Enables automatic timeline snapshot creation.
+>
+> When `snapper-timeline.timer` is enabled, Snapper periodically
+> creates snapshots of the root filesystem, normally once per hour.
+>
+> **`TIMELINE_CLEANUP="yes"`**
+>
+> Enables automatic cleanup of timeline snapshots according to
+> the retention policy defined below.
+>
+> Cleanup operations are performed periodically through
+> `snapper-cleanup.timer`.
+>
+> ### Number-based snapshot retention
+>
+> The number cleanup algorithm manages snapshots assigned to
+> the `number` cleanup policy, including pre/post snapshots
+> created by snap-pac during Pacman transactions.
+>
+> **`NUMBER_MIN_AGE="1800"`**
+>
+> Defines the minimum age, in seconds, before a snapshot
+> becomes eligible for number-based cleanup.
+>
+> A value of `1800` corresponds to 30 minutes.
+>
+> This prevents recently created snapshots from being
+> immediately removed when retention limits are exceeded.
+>
+> **`NUMBER_LIMIT="10"`**
+>
+> Defines the retention limit for regular snapshots managed
+> by the number cleanup algorithm.
+>
+> This allows previous system states to be retained for
+> recovery after package installations, upgrades or removals.
+>
+> **`NUMBER_LIMIT_IMPORTANT="10"`**
+>
+> Defines the retention limit for snapshots explicitly marked
+> as important through the `important=yes` userdata attribute.
+>
+> Important snapshots are managed with a separate retention
+> limit, allowing critical system recovery points to be
+> preserved independently of regular snapshots.
+>
+> Note that pre/post snapshots are individual snapshots,
+> not a single snapshot representing an entire transaction.
+>
+> ### Timeline-based snapshot retention
+>
+> The timeline cleanup algorithm preserves periodic snapshots
+> according to hourly, daily, weekly, monthly and yearly
+> retention categories.
+>
+> **`TIMELINE_MIN_AGE="1800"`**
+>
+> Defines the minimum age, in seconds, before a timeline
+> snapshot becomes eligible for automatic cleanup.
+>
+> A value of `1800` corresponds to 30 minutes.
+>
+> **`TIMELINE_LIMIT_HOURLY="5"`**
+>
+> Retains timeline snapshots for up to five hourly periods,
+> providing short-term recovery points throughout the day.
+>
+> **`TIMELINE_LIMIT_DAILY="7"`**
+>
+> Retains timeline snapshots for up to seven daily periods,
+> providing recovery points covering approximately one week.
+>
+> **`TIMELINE_LIMIT_WEEKLY="0"`**
+>
+> Disables dedicated weekly snapshot retention.
+>
+> **`TIMELINE_LIMIT_MONTHLY="0"`**
+>
+> Disables dedicated monthly snapshot retention.
+>
+> **`TIMELINE_LIMIT_YEARLY="0"`**
+>
+> Disables dedicated yearly snapshot retention.
+>
+> This retention policy prioritizes recent system recovery
+> points while limiting long-term snapshot accumulation.
 
-```bash
-nvim /etc/snapper/configs/root
-```
-
-- Content:
-
-```bash
-TIMELINE_CREATE="yes"
-TIMELINE_CLEANUP="yes"
-
-NUMBER_MIN_AGE="1800"
-NUMBER_LIMIT="10"
-NUMBER_LIMIT_IMPORTANT="10"
-
-TIMELINE_MIN_AGE="1800"
-TIMELINE_LIMIT_HOURLY="5"
-TIMELINE_LIMIT_DAILY="7"
-TIMELINE_LIMIT_WEEKLY="0"
-TIMELINE_LIMIT_MONTHLY="0"
-TIMELINE_LIMIT_YEARLY="0"
-```
+> [!NOTE]
+> **Snapshot scope and retention behavior**
+>
+> In Arch Aegis, Snapper manages snapshots of the root BTRFS
+> subvolume (`@`) only.
+>
+> Separate subvolumes such as `@home`, `@games`, `@virt`,
+> `@log`, `@cache`, `@swap` and `@efibck` are not included
+> in root filesystem snapshots.
+>
+> Number-based and timeline-based cleanup policies operate
+> independently.
+>
+> Retention limits do not necessarily represent an absolute
+> maximum number of snapshots. Minimum age restrictions,
+> pre/post snapshot relationships and overlapping timeline
+> retention categories may affect the actual snapshot count.
+>
+> Manually created snapshots without an assigned cleanup
+> algorithm are not automatically removed by these policies.
+>
+> BTRFS snapshots use Copy-on-Write (CoW), meaning that
+> unchanged data blocks are shared between snapshots and
+> the active filesystem.
+>
+> Disk space consumption increases as shared data is modified
+> or deleted over time.
+>
+> Snapshots provide local system recovery capabilities but
+> are not a replacement for independent external backups.
 
 ### 🛡️ Step 42 — Custom Pacman Hook to Backup /efi
 
 - 🪝 Create a hook to automatically backup /efi before critical updates
 
 ```bash
+mkdir /etc/pacman.d/hooks
 nvim /etc/pacman.d/hooks/10-efi_backup.hook
 ```
 
@@ -1994,6 +2319,50 @@ snapper -c root list
 snapper -c root delete 1-2
 ```
 
+- 🔍 Check for residual snapshot directories
+
+```bash
+ls -la /.snapshots/
+```
+
+- 🧹 Remove any remaining empty snapshot directories
+
+```bash
+rm -rf /.snapshots/*
+```
+
+- 🔄 Restart the Snapper daemon
+
+```bash
+systemctl restart snapperd.service
+```
+
+- 🔍 Verify that no previous snapshots or residual directories remain
+
+```bash
+snapper -c root list
+ls -la /.snapshots/
+```
+
+> 💡 **Why remove residual directories and restart Snapper?**
+>
+> After deleting all initial snapshots, empty numbered directories
+> may remain under `/.snapshots`.
+>
+> Additionally, the Snapper daemon may retain snapshot numbering
+> information in memory.
+>
+> Removing residual empty directories and restarting
+> `snapperd.service` allows Snapper to reinitialize its internal
+> snapshot state.
+>
+> This ensures a clean starting point before creating the initial
+> system snapshot.
+>
+> ⚠️ Only remove empty residual directories. Existing BTRFS
+> snapshots must be deleted using Snapper rather than manually
+> removing their directories.
+
 ### 📸 Step 46 — Take Initial System Snapshot
 
 - 🧊 Manually create the first system snapshot after full setup
@@ -2001,6 +2370,23 @@ snapper -c root delete 1-2
 ```bash
 snapper -c root create -d "init"
 ```
+
+- 🔍 Verify the initial snapshot
+
+```bash
+snapper -c root list
+```
+
+> 💡 The initial system snapshot should now be assigned ID `1`,
+> provided that all previous snapshots and residual directories
+> have been removed and no new automatic snapshot has been created.
+>
+> Since no cleanup algorithm is assigned to this snapshot,
+> it will not be automatically removed by the number-based
+> or timeline-based cleanup policies.
+>
+> This snapshot serves as a permanent initial system recovery
+> point until explicitly deleted.
 
 ### 🔎 Step 47 — System Verification (Optional)
 
